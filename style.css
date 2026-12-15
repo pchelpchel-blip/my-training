@@ -161,3 +161,9 @@ button:focus-visible, input:focus-visible {
 .rest-card .secondary { width: 100%; min-height: 44px; }
 .technique-demo { font-weight: 700; }
 .technique-videos { display: flex; flex-wrap: wrap; gap: 0 8px; margin-bottom: 4px; }
+.rest-transition .rest-next-weight {
+  color: var(--mint);
+  font-size: 15px;
+  font-weight: 750;
+  margin-top: 3px;
+}

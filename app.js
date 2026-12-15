@@ -10,25 +10,31 @@ const ORIGINAL_DAYS=[
 ];
 // Keep the original exercise order for records saved before the plan changed.
 const DAYS = ORIGINAL_DAYS.slice();
+DAYS[0] = { ...DAYS[0], ex: [DAYS[0].ex[0], ...DAYS[0].ex.slice(2)] };
 DAYS[2] = {
   name: 'Прес + стабілізація',
   ex: [ORIGINAL_DAYS[5].ex[1], ...ORIGINAL_DAYS[2].ex.slice(4), ORIGINAL_DAYS[5].ex[3]]
 };
+DAYS[3] = {
+  ...DAYS[3],
+  ex: [DAYS[3].ex[0], ['Жим гантелей стоячи', 5, 3, 8, 12, 75, 'pair'], ...DAYS[3].ex.slice(2, 4)]
+};
+DAYS[4] = { ...DAYS[4], ex: [...DAYS[4].ex.slice(0, 2), ...DAYS[4].ex.slice(3)] };
 DAYS[5] = DAYS[6];
 
-function sessionKey(date, dayIndex, short) {
-  const revision = DAYS[dayIndex] === ORIGINAL_DAYS[dayIndex] ? '' : '_v2';
+const DAY_REVISIONS = ['_v3', '', '_v2', '_v3', '_v3', '_v2', ''];
+
+function sessionKey(date, dayIndex, short, revision = DAY_REVISIONS[dayIndex]) {
   return date + '_' + dayIndex + revision + (short ? '_short' : '');
 }
 
 const KEY='my-training-v1';let state;try{state=JSON.parse(localStorage.getItem(KEY))}catch{};state=state&&typeof state==='object'?state:{};state.logs ||= {};state.weights ||= [{date:localDate(),weight:93}];state.profile ||= {start:93,target:84,waist:'',pushups:''};state.startDate ||=localDate();let page='home',activeExercise=0,day=(new Date().getDay()+6)%7,sessionDate=localDate(),timerInterval=null,historyKey=null;
 
 let shortMode = false;
-const SHORT_EXERCISES = [[0, 2, 3], [0, 1, 3], [0, 2, 3], [0, 1, 2], [0, 2, 4], [], []];
+const SHORT_EXERCISES = [[0, 1, 2], [0, 1, 3], [0, 2, 3], [0, 1, 2], [0, 2, 3], [], []];
 
 const TECHNIQUES = [
   [["dumbbell-bench-press"], ["Ляж на рівну лавку. Постав стопи на підлогу, зведи лопатки й тримай гантелі над грудьми.", "Повільно опусти гантелі до боків грудей. Лікті спрямовуй трохи до тулуба, зап’ястки тримай над ліктями.", "Виштовхни гантелі знову над грудьми. Стопи та сідниці залишаються на опорі."]],
-  [["dumbbell-incline-bench-press"], ["Підніми спинку лавки на 20–30°. Сядь, обіпрись спиною й підніми гантелі над верхом грудей.", "Опусти гантелі до боків верхньої частини грудей. Лікті залишай під зап’ястками.", "Вижми гантелі вгору. Не підтягуй плечі до вух."]],
   [["push-up", "incline-push-up"], ["Постав долоні трохи ширше плечей на стійку лавку або підлогу. Випрями тіло від голови до п’ят.", "Зігни лікті й наблизь груди до опори. Таз рухається разом із грудьми.", "Відштовхнись долонями до початкового положення."]],
   [["dumbbell-single-arm-overhead-tricep-extension"], ["Сядь або стань рівно. Підніми одну гантель над головою, лікоть спрямований вгору.", "Зігни лікоть і опусти гантель за голову в комфортному діапазоні. Плече залишається на місці.", "Випрями руку без ривка. Виконай підхід і другою рукою."]],
   [["dumbbell-skullcrusher"], ["Ляж на лавку й підніми гантелі над плечима долонями одна до одної.", "Зігни лікті, опускаючи гантелі по боках голови. Верхню частину рук тримай майже нерухомо.", "Випрями лікті й поверни гантелі над плечі."]],
@@ -39,22 +45,20 @@ const TECHNIQUES = [
   [["dumbbell-hammer-curl"], ["Стань рівно, гантелі біля стегон. Долоні дивляться одна на одну.", "Зігни лікті, піднімаючи гантелі без повороту зап’ясть.", "Опусти гантелі до стегон, тримаючи лікті біля тулуба."]],
   [["reverse-crunch"], ["Ляж на спину, підніми ноги та зігни коліна приблизно під прямим кутом.", "Підкрути таз до ребер, щоб крижі трохи відірвалися від підлоги.", "Повільно опусти таз. Не підкидай ноги для розгону."]],
   [["forearm-plank"], ["Постав передпліччя на підлогу, лікті під плечима. Обіпрись на носки й підніми коліна.", "Тримай тіло в одній лінії, напруживши живіт і сідниці. Дихай рівно.", "Закінчи підхід, опустивши коліна на підлогу."]],
-  [["dumbbell-seated-overhead-press"], ["Сядь на лавку зі спинкою, стопи на підлозі. Тримай гантелі на рівні плечей, лікті під зап’ястками.", "Виштовхни гантелі над головою, не відхиляючи корпус назад.", "Повільно поверни гантелі до рівня плечей."]],
+  [["dumbbell-overhead-press"], ["Стань рівно, стопи на ширині таза. Тримай гантелі на рівні плечей, лікті під зап’ястками.", "Вижми гантелі над головою. Тримай корпус рівно, без поштовху ногами.", "Під контролем опусти гантелі до плечей."]],
   [["dumbbell-lateral-raise"], ["Стань рівно, гантелі біля стегон, лікті злегка зігнуті.", "Підніми руки через боки приблизно до рівня плечей. Корпус залишається нерухомим.", "Опусти гантелі повільно, зберігаючи невеликий згин у ліктях."]],
   [["dumbbell-chest-fly"], ["Ляж на рівну лавку й підніми гантелі над грудьми, долоні одна до одної, лікті трохи зігнуті.", "Плавно розведи руки в боки до комфортного розтягнення в грудях. Кут у ліктях майже не змінюється.", "Зведи руки по тій самій дузі над грудьми."]],
-  [["dumbbell-laying-reverse-fly"], ["Ляж грудьми на похилу лавку. Легкі гантелі звисають униз, лікті трохи зігнуті.", "Розведи руки в боки приблизно до рівня тулуба.", "Повільно опусти гантелі, залишаючи груди на опорі."]],
-  [["dumbbell-incline-curl"], ["Сядь на похилу лавку, спина на опорі. Руки з гантелями звисають з боків, долоні вперед.", "Зігни лікті, не виводячи плечі вперед.", "Плавно опусти гантелі до комфортного випрямлення рук."]],
   [["dead-bug"], ["Ляж на спину. Підніми руки над плечима, коліна над тазом, зігни ноги під прямим кутом.", "Повільно опусти одну руку за голову й витягни протилежну ногу вперед. Зупинись до того, як поперек почне відриватися.", "Поверни руку й ногу, потім зміни бік."]],
   [["elbow-side-plank"], ["Ляж на бік. Постав лікоть під плечем, випрями ноги й поклади одну стопу на іншу.", "Підніми таз, щоб плечі, таз і стопи утворили пряму лінію. Дихай рівно.", "Опусти таз після завершення часу й повтори на іншому боці."]],
   [["dumbbell-neutral-bench-press"], ["Ляж на рівну лавку, стопи на підлозі. Тримай гантелі над грудьми долонями одна до одної.", "Опусти гантелі до боків грудей, тримаючи лікті ближче до тулуба, а зап’ястки над ліктями.", "Вижми гантелі над грудьми, зберігаючи хват."]],
 ];
 
 const TECHNIQUE_BY_DAY = [
-  [0, 1, 2, 3, 4],
-  [5, 6, 7, 8, 9],
-  [17, 10, 11, 18],
-  [19, 12, 13, 14, 15],
-  [5, 6, 16, 9, 4],
+  [0, 1, 2, 3],
+  [4, 5, 6, 7, 8],
+  [14, 9, 10, 15],
+  [16, 11, 12, 13],
+  [4, 5, 8, 3],
   [],
   [],
 ];
@@ -85,31 +89,71 @@ function openTechnique(index, button) {
   dialog.showModal();
 }
 
-function progression(di,i){const x=DAYS[di].ex[i];if(x[6]==='body'||x[6]==='time')return null;let history=Object.values(state.logs).filter(s=>s.day===di&&s.finished&&!s.short&&s.sets[i]?.length&&s.date<sessionDate).sort((a,b)=>b.date.localeCompare(a.date)).slice(0,2);if(history.length<2)return null;let good=history.every(h=>h.sets[i].length>=Math.min(x[2],weekNum()<=2?2:x[2])&&h.sets[i].every(t=>t.done&&Number(t.reps)>=x[4]));if(!good)return null;let weights=history.map(h=>Number(h.sets[i][0].kg));if(weights.some(w=>!Number.isFinite(w))||weights[0]!==weights[1])return null;let proposed=weights[0]+2.5;return proposed<=16?proposed:null}
+function originalExerciseIndex(dayIndex, exerciseIndex) {
+  return ORIGINAL_DAYS[dayIndex].ex.indexOf(DAYS[dayIndex].ex[exerciseIndex]);
+}
+
+function previousExerciseSets(dayIndex, exerciseIndex, date) {
+  const originalIndex = originalExerciseIndex(dayIndex, exerciseIndex);
+  return Object.entries(state.logs)
+    .filter(([, log]) => log.day === dayIndex && log.finished && !log.short && log.date < date)
+    .sort(([, a], [, b]) => b.date.localeCompare(a.date))
+    .map(([key, log]) => log.sets[oldPlanRecord(key, log) ? originalIndex : exerciseIndex])
+    .filter(sets => sets?.length);
+}
+
+function progression(dayIndex, exerciseIndex) {
+  const [, , plannedSets, , targetReps, , equipment] = DAYS[dayIndex].ex[exerciseIndex];
+  if (equipment === 'body' || equipment === 'time') return null;
+  const history = previousExerciseSets(dayIndex, exerciseIndex, sessionDate).slice(0, 2);
+  const requiredSets = weekNum() <= 2 ? Math.min(2, plannedSets) : plannedSets;
+  if (history.length < 2 || !history.every(sets => sets.length >= requiredSets &&
+    sets.every(set => set.done && Number(set.reps) >= targetReps))) return null;
+  const [first, second] = history.map(sets => Number(sets[0].kg));
+  if (!Number.isFinite(first) || first !== second) return null;
+  const proposed = first + 2.5;
+  return proposed <= 16 ? proposed : null;
+}
+
 function dateLabel(date){return new Date(date+'T12:00').toLocaleDateString('uk-UA',{day:'numeric',month:'short'})}
 function localDate(d=new Date()){return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`}
 function save(){localStorage.setItem(KEY,JSON.stringify(state))}function el(id){return document.getElementById(id)}function escapeHtml(s){return String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}function weekNum(){return Math.max(1,Math.floor((new Date(localDate()+'T12:00')-new Date(state.startDate+'T12:00'))/604800000)+1)}
-function getSession(date, di, short = shortMode) {
-  const key = sessionKey(date, di, short);
-  if (!state.logs[key]) {
-    const sets = DAYS[di].ex.map((exercise, index) => {
-      const [, weight, plannedSets, reps] = exercise;
-      let count = weekNum() <= 2 ? Math.min(2, plannedSets) : plannedSets;
-      if (short) {
-        if (!SHORT_EXERCISES[di].includes(index)) return [];
-        count = Math.min(2, count);
-      }
-      return Array.from({ length: count }, () => ({
-        kg: suggest(di, index, weight),
-        reps,
-        done: false
-      }));
-    });
-    state.logs[key] = { date, day: di, finished: false, sets, ...(short ? { short: true } : {}) };
-  }
-  return state.logs[key];
+function unfinishedOriginalSession(date, dayIndex, short) {
+  if (DAY_REVISIONS[dayIndex] !== '_v3') return null;
+  const log = state.logs[sessionKey(date, dayIndex, short, '')];
+  return log && !log.finished ? log : null;
 }
-function suggest(di,i,initial){let history=Object.values(state.logs).filter(s=>s.day===di&&s.finished&&!s.short&&s.sets[i]?.length&&s.date<sessionDate).sort((a,b)=>b.date.localeCompare(a.date));if(!history.length)return initial;const prev=history[0].sets[i],valid=prev.filter(x=>x.done);if(!valid.length)return initial;const lastKg=Number(valid[0].kg);return Number.isFinite(lastKg)?lastKg:initial}
+
+function getSession(date, dayIndex, short = shortMode) {
+  const key = sessionKey(date, dayIndex, short);
+  if (state.logs[key]) return state.logs[key];
+
+  const previous = unfinishedOriginalSession(date, dayIndex, short);
+  const sets = DAYS[dayIndex].ex.map((exercise, index) => {
+    if (short && !SHORT_EXERCISES[dayIndex].includes(index)) return [];
+    const retainedSets = previous?.sets[originalExerciseIndex(dayIndex, index)];
+    if (retainedSets?.length) return retainedSets.map(set => ({ ...set }));
+
+    const [, initialWeight, plannedSets, reps] = exercise;
+    const count = short || weekNum() <= 2 ? Math.min(2, plannedSets) : plannedSets;
+    const kg = suggest(dayIndex, index, initialWeight, date);
+    return Array.from({ length: count }, () => ({ kg, reps, done: false }));
+  });
+  const session = { date, day: dayIndex, finished: false, sets, ...(short ? { short: true } : {}) };
+  const rest = previous?.rest;
+  if (rest && rest.until > Date.now()) {
+    const exercise = DAYS[dayIndex].ex.indexOf(ORIGINAL_DAYS[dayIndex].ex[rest.exercise]);
+    if (sets[exercise]?.[rest.index]?.done) session.rest = { ...rest, exercise };
+  }
+  state.logs[key] = session;
+  return session;
+}
+
+function suggest(dayIndex, exerciseIndex, initial, date) {
+  const [last] = previousExerciseSets(dayIndex, exerciseIndex, date);
+  const kg = Number(last?.find(set => set.done)?.kg);
+  return Number.isFinite(kg) ? kg : initial;
+}
 function completedCount(){return Object.values(state.logs).filter(x=>x.finished).length}
 function home() {
   const now = new Date();
@@ -124,8 +168,10 @@ function home() {
   const latest = state.weights.at(-1)?.weight ?? 93;
   const fullSession = state.logs[sessionKey(today, todayIndex, false)];
   const shortSession = state.logs[sessionKey(today, todayIndex, true)];
+  const unfinished = fullSession ? null : unfinishedOriginalSession(today, todayIndex, false);
+  const previousSets = workout.ex.flatMap((_, index) => unfinished?.sets[originalExerciseIndex(todayIndex, index)] ?? []);
   const trainingLabel = fullSession?.finished ? 'Переглянути тренування' :
-    fullSession?.sets.some(sets => sets.some(set => set.done)) ? 'Продовжити тренування' : 'Почати тренування';
+    (fullSession?.sets.flat() ?? previousSets).some(set => set.done) ? 'Продовжити тренування' : 'Почати тренування';
 
   return `<header class="today-header">
     <span class="brand"><span class="brand-mark" aria-hidden="true">✦</span> My Training</span>
@@ -160,6 +206,16 @@ function setLabel(item) {
   return `Підхід ${item.index + 1} із ${item.total}`;
 }
 
+const weightFormatter = new Intl.NumberFormat('uk-UA');
+
+function nextWeightLabel(dayIndex, next) {
+  const equipment = DAYS[dayIndex].ex[next.exercise][6];
+  const kg = Number(next.set.kg);
+  if (equipment !== 'pair' && equipment !== 'single' || kg === 0) return 'Без гантелей';
+  const weight = weightFormatter.format(kg);
+  return equipment === 'pair' ? `2 гантелі по ${weight} кг` : `1 гантель · ${weight} кг`;
+}
+
 function restTimer(session, current) {
   const rest = session.rest;
   if (session.finished || !current || !rest || rest.until <= Date.now()) return '';
@@ -174,7 +230,8 @@ function restTimer(session, current) {
     </div>
     <div class="rest-transition">
       <p><small>Завершено</small><b>${setLabel(previous)}</b>${sameExercise ? '' : `<span>${from}</span>`}</p>
-      <p><small>Далі</small><b>${setLabel(current)}</b><span>${to}</span></p>
+      <p><small>Далі</small><b>${setLabel(current)}</b><span>${to}</span>
+        <span class="rest-next-weight" id="rest-next-weight">${nextWeightLabel(session.day, current)}</span></p>
     </div>
     <button class="secondary" data-action="stoptimer">Почати наступний підхід зараз</button>
   </section>`;
@@ -355,7 +412,13 @@ document.addEventListener('change',async e=>{let t=e.target;if(t.id==='session-d
   if (k === 'done' && s.rest?.exercise === Number(i) && s.rest?.index === Number(j)) delete s.rest;
   save();
 }
-if(k==='done')render();return}if(t.id==='import-file'&&t.files[0]){try{let data=JSON.parse(await t.files[0].text());if(!data||typeof data!=='object'||!data.logs||!Array.isArray(data.weights)||!data.profile)throw Error();if(confirm('Замінити поточні дані резервною копією?')){state=data;save();render()}}catch{alert('Не вдалося прочитати резервну копію')}}});
+if (k === 'done') {
+  render();
+} else if (k === 'kg' && el('rest-next-weight')) {
+  const next = workoutSets(s).find(item => !item.set.done);
+  if (next) el('rest-next-weight').textContent = nextWeightLabel(day, next);
+}
+return}if(t.id==='import-file'&&t.files[0]){try{let data=JSON.parse(await t.files[0].text());if(!data||typeof data!=='object'||!data.logs||!Array.isArray(data.weights)||!data.profile)throw Error();if(confirm('Замінити поточні дані резервною копією?')){state=data;save();render()}}catch{alert('Не вдалося прочитати резервну копію')}}});
 render();
 if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {
   navigator.serviceWorker.register('./sw.js', { updateViaCache: 'none' }).catch(() => {});
