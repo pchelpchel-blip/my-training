@@ -295,3 +295,18 @@ details[open] > summary::after { transform: rotate(45deg); }
 .measurements summary span { margin-left: 8px; white-space: nowrap; font-size: 13px; }
 .measurements h3 { margin-top: 10px; }
 #backup-status:empty { display: none; }
+
+.today-hero + .today-hero { margin-top: 12px; }
+.effort-control { border: 1px solid var(--line); border-radius: 12px; margin: 5px 0 0; min-width: 0; padding: 8px; }
+.effort-control legend { max-width: 100%; padding-inline: 3px; font-size: 13px; font-weight: 700; overflow-wrap: anywhere; }
+.effort-control legend .muted { font-weight: 500; }
+.effort-control > div { display: flex; gap: 5px; flex-wrap: wrap; }
+.effort-control button { flex: 1; padding-inline: 7px; }
+.effort-control button[aria-pressed=true] { background: var(--mint); color: var(--on-mint); font-weight: 700; }
+.training-advice { padding: 0 9px; border: 1px solid var(--line); border-radius: 11px; background: var(--highlight); margin: 8px 0; }
+.training-advice summary { min-height: 44px; color: var(--mint); font-weight: 700; }
+.training-advice[open] { padding-bottom: 9px; }
+.replacement-choice { display: grid; gap: 4px; text-align: left; }
+.plate-loads p { margin: 4px 0 9px; color: var(--mint); overflow-wrap: anywhere; }
+#rest-plate-layout { display: block; margin-top: 4px; }
+#rest-plate-layout:empty, #move-error:empty, #plates-status:empty { display: none; }

@@ -1,10 +1,11 @@
-const VERSION = 9;
+const VERSION = 10;
 const CACHE = `my-training-v${VERSION}`;
 const SHELL = './index.html';
 const ASSETS = [
   SHELL,
   `./style.css?v=${VERSION}`,
   `./app.js?v=${VERSION}`,
+  `./training.js?v=${VERSION}`,
   './manifest.webmanifest',
   './icon-192.png',
   './icon-512.png'
