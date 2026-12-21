@@ -167,3 +167,19 @@ button:focus-visible, input:focus-visible {
   font-weight: 750;
   margin-top: 3px;
 }
+
+.rest-weight-field { margin-top: 2px; font-size: 12px; color: #c8dcd7; }
+.rest-weight-field input { min-height: 42px; width: 100%; padding: 7px 9px; }
+.rest-actions, .guided-links { display: flex; gap: 7px; }
+.rest-actions .secondary { width: auto; flex-shrink: 0; }
+.rest-actions .primary { justify-content: center; text-align: center; font-size: 14px; }
+.guided-links .secondary { flex: 1; padding: 8px; }
+.previous-set { margin: 0; color: #d3e2df; font-size: 14px; }
+.previous-set small { margin-left: 4px; white-space: nowrap; }
+.workout-summary ul, .exercise-results { list-style: none; padding: 0; margin: 0; }
+.workout-summary li, .exercise-results li { border-top: 1px solid var(--line); padding: 9px 0; }
+.workout-summary li span { display: block; color: #c8dcd7; font-size: 14px; margin-top: 4px; }
+.exercise-analytics .field + .field { margin-top: 10px; }
+.exercise-analytics h4 { margin: 16px 0 4px; }
+.exercise-analytics canvas { height: auto; }
+#backup-status:empty { display: none; }

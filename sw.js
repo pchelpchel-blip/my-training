@@ -1,4 +1,4 @@
-const VERSION = 7;
+const VERSION = 8;
 const CACHE = `my-training-v${VERSION}`;
 const SHELL = './index.html';
 const ASSETS = [
