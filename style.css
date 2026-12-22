@@ -310,3 +310,7 @@ details[open] > summary::after { transform: rotate(45deg); }
 .plate-loads p { margin: 4px 0 9px; color: var(--mint); overflow-wrap: anywhere; }
 #rest-plate-layout { display: block; margin-top: 4px; }
 #rest-plate-layout:empty, #move-error:empty, #plates-status:empty { display: none; }
+.rest-technique { margin-top: 4px; padding-inline: 0; color: var(--mint); }
+.rest-card .effort-control { margin: 0 0 10px; }
+.effort-pending { margin-bottom: 10px; }
+.effort-pending summary { min-height: 44px; color: var(--muted); font-size: 13px; }

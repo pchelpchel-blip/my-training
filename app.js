@@ -415,7 +415,7 @@ function setNumberField(item, field, label, step, max, equipment = '', rest = fa
   </div>`;
 }
 
-function restTimer(session, current) {
+function restTimer(session, current, effort = '') {
   const rest = session.rest;
   if (session.finished || !current || !rest || rest.until <= Date.now()) return '';
   const exercises = sessionExercises(session);
@@ -432,12 +432,14 @@ function restTimer(session, current) {
       <p class="muted">Завершено · ${setLabel(previous)}${rest.exercise === current.exercise ? '' : ` · ${from}`}</p>
       <button class="secondary" data-action="extend-rest" aria-label="Додати 30 секунд відпочинку">+30 с</button>
     </div>
+    ${effort}
     <div class="rest-next">
       <div class="row"><strong class="rest-next-label">Далі</strong><small>${setLabel(current)}</small></div>
       <h3>${to}</h3>
       <p class="rest-next-weight" id="rest-next-weight">${nextWeightLabel(session, current)}</p>
       ${weighted(nextExercise) ? `<small id="rest-plate-layout">${plateLayout(nextExercise[6], Number(current.set.kg))}</small>` : ''}
       ${weighted(nextExercise) ? setNumberField(current, 'kg', weightLabel, 1, 100, nextExercise[6], true) : ''}
+      ${page === 'guided' ? `<button class="secondary quiet rest-technique" data-info="${current.exercise}">Техніка й відео <span aria-hidden="true">↗</span></button>` : ''}
     </div>
     <button class="primary" data-action="stoptimer">Почати наступний підхід зараз <span aria-hidden="true">→</span></button>
   </section>`;
@@ -455,9 +457,20 @@ function effortControl(session, index) {
   </fieldset>`;
 }
 
-function recentEffort(session) {
-  const last = session.lastCompleted ?? session.rest;
-  return last ? effortControl(session, last.exercise) : '';
+function guidedEfforts(session, includeLatest = false) {
+  if (session.finished) return '';
+  const pending = session.sets.flatMap((sets, slot) =>
+    sets.length && sets.every(set => set.done) && !session.effort?.[slot] ? [slot] : []);
+  const latest = (session.lastCompleted ?? session.rest)?.exercise;
+  const lastControl = includeLatest && latest !== undefined ? effortControl(session, latest) : '';
+  const primary = lastControl ? latest : pending.at(-1);
+  if (primary === undefined) return '';
+  const others = pending.filter(slot => slot !== primary);
+  return `${lastControl || effortControl(session, primary)}
+    ${others.length ? `<details class="effort-pending">
+      <summary>Інші вправи без оцінки · ${others.length}</summary>
+      ${others.map(slot => effortControl(session, slot)).join('')}
+    </details>` : ''}`;
 }
 
 function adviceCard(session, index) {
@@ -489,7 +502,7 @@ function guidedWorkout() {
       <div class="guided-content guided-summary"><div class="eyebrow">${title}</div>
       <h1>${session.finished ? 'Тренування збережено' : 'Усі підходи виконано'}</h1>
       <p class="muted">${done} з ${queue.length} підходів.</p>
-      ${session.finished ? workoutSummary(session) : recentEffort(session)}</div>
+      ${session.finished ? workoutSummary(session) : guidedEfforts(session, true)}</div>
       <footer class="guided-controls">
         ${session.finished ? '<button class="primary" data-action="leave-guided">На головну</button>' :
           '<button class="primary" data-action="finish">Завершити тренування</button>'}
@@ -502,11 +515,11 @@ function guidedWorkout() {
     ${undoSetButton(session)}
     <button class="secondary quiet" data-action="open-plan">Список вправ</button>
   </div>`;
-  const rest = restTimer(session, current);
+  const rest = restTimer(session, current, guidedEfforts(session, true));
   if (rest) {
     return `<section class="guided guided-rest">${header}
       <div id="timer-host">${rest}</div>
-      <footer class="guided-controls">${recentEffort(session)}${links}</footer>
+      <footer class="guided-controls">${links}</footer>
     </section>`;
   }
 
@@ -524,6 +537,7 @@ function guidedWorkout() {
       <h1>${name}</h1>
       ${previousSet?.done ? `<div class="previous-set row"><span>Минулого разу <small>${dateLabel(previous.session.date)}</small></span>
         <strong>${setResult(exerciseData, previousSet)}</strong></div>` : ''}
+      ${guidedEfforts(session)}
       <details class="guided-technique">
         <summary>Техніка й відео</summary>
         ${exerciseTechnique(session, exercise)}
@@ -850,7 +864,7 @@ if (b.dataset.step) {
   const direction = Number(b.dataset.step);
   const equipment = b.closest('.number-control').dataset.equipment;
   const current = input.valueAsNumber || 0;
-  const next = equipment ? adjacentLoad(equipment, current, direction) : current + direction;
+  const next = equipment ? manualDumbbellStep(equipment, current, direction) : current + direction;
   if (next === undefined) return;
   input.value = Math.max(Number(input.min), Math.min(Number(input.max), next));
   input.dispatchEvent(new Event('change', { bubbles: true }));

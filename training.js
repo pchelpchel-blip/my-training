@@ -39,9 +39,17 @@ function adjacentLoad(equipment, weight, direction) {
     loads.findLast(load => load.kg < weight)?.kg;
 }
 
+function manualDumbbellStep(equipment, weight, direction) {
+  const maximum = dumbbellLoads(equipment).at(-1).kg;
+  const step = 2 * PLATE_WEIGHTS[0];
+  if (direction > 0 && weight >= maximum) return weight + step;
+  if (direction < 0 && weight > maximum) return Math.max(maximum, weight - step);
+  return adjacentLoad(equipment, weight, direction);
+}
+
 function plateLayout(equipment, kg) {
   const load = dumbbellLoads(equipment).find(candidate => candidate.kg === kg);
-  if (!load) return '';
+  if (!load) return kg > 0 ? 'Цієї ваги немає у вказаному інвентарі. Кількість дисків можна уточнити в «Мої гантелі».' : '';
   const parts = load.plates.flatMap((count, index) =>
     count ? [`${count} × ${weightFormatter.format(PLATE_WEIGHTS[index])} кг`] : []);
   return parts.length ? `На кожен бік · ${parts.join(' + ')}` : 'Гриф 1 кг';
