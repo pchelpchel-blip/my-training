@@ -89,12 +89,15 @@ const REPLACEMENT_GROUPS = [
 ];
 
 function techniqueId(session, index) {
-  return session.substitutions?.[index] ?? TECHNIQUE_BY_DAY[session.day][index];
+  const planned = TECHNIQUE_BY_DAY[session.day];
+  return index < planned.length ? session.substitutions?.[index] ?? planned[index] :
+    session.extraExercises?.[index - planned.length];
 }
 
 function sessionExercises(session) {
-  return DAYS[session.day].ex.map((exercise, index) =>
+  const planned = DAYS[session.day].ex.map((exercise, index) =>
     CATALOG.get(session.substitutions?.[index]) ?? exercise);
+  return [...planned, ...(session.extraExercises ?? []).map(id => CATALOG.get(id))];
 }
 
 function replacementIds(session, index) {
@@ -140,6 +143,52 @@ function openDialog(title, content, button) {
 function openTechnique(index, button) {
   const session = getSession(sessionDate, day);
   openDialog(sessionExercises(session)[index][0], exerciseTechnique(session, index), button);
+}
+
+function newSetCount(exercise, short) {
+  const planned = exercise[2];
+  return short || weekNum() <= 2 ? Math.min(2, planned) : planned;
+}
+
+function availableExercises(session) {
+  const included = new Set(session.sets.flatMap((sets, index) =>
+    sets.length ? [techniqueId(session, index)] : []));
+  return [...CATALOG.entries()].filter(([id]) => !included.has(id));
+}
+
+function addExerciseButton(session) {
+  if (session.finished || !availableExercises(session).length) return '';
+  return '<button class="secondary" data-action="choose-exercise">Додати вправу</button>';
+}
+
+function addSetButton(session, index) {
+  if (session.finished || !session.sets[index]?.length) return '';
+  const [name] = sessionExercises(session)[index];
+  return `<button class="secondary" data-add-set="${index}" aria-label="+1 підхід · ${escapeHtml(name)}">+1 підхід</button>`;
+}
+
+function openExerciseCatalog(session, button) {
+  const choices = availableExercises(session)
+    .sort(([, a], [, b]) => a[0].localeCompare(b[0], 'uk'))
+    .map(([id, exercise]) => `<button class="secondary replacement-choice" data-add-exercise="${id}">
+      <strong>${escapeHtml(exercise[0])}</strong><small>${equipmentLabel(exercise)}</small></button>`).join('');
+  if (choices) openDialog('Додати вправу', `<div class="stack">${choices}</div>`, button);
+}
+
+function appendExercise(session, id) {
+  const [, exercise] = availableExercises(session).find(([candidate]) => candidate === id) ?? [];
+  if (session.finished || !exercise) return false;
+  const [, initial, , reps, , , equipment] = exercise;
+  const previous = previousExercise(session, exercise);
+  const lastWeight = previous?.sets.find(set => set.done)?.kg ?? initial;
+  const kg = practicalLoad(equipment, Number(lastWeight));
+  const planned = DAYS[session.day].ex.length;
+  while (session.sets.length < planned) session.sets.push([]);
+  session.extraExercises ??= [];
+  session.extraExercises.push(id);
+  session.sets.push(Array.from({ length: newSetCount(exercise, session.short) }, () => ({ kg, reps, done: false })));
+  save();
+  return true;
 }
 
 function openReplacement(index, button) {
@@ -214,8 +263,8 @@ function createSession(date, dayIndex, short) {
     const retainedSets = previous?.sets[originalExerciseIndex(dayIndex, index)];
     if (retainedSets?.length) return retainedSets.map(set => ({ ...set }));
 
-    const [, initialWeight, plannedSets, reps] = exercise;
-    const count = short || weekNum() <= 2 ? Math.min(2, plannedSets) : plannedSets;
+    const [, initialWeight, , reps] = exercise;
+    const count = newSetCount(exercise, short);
     const kg = practicalLoad(exercise[6], suggest(dayIndex, index, initialWeight, date));
     return Array.from({ length: count }, () => ({ kg, reps, done: false }));
   });
@@ -492,6 +541,7 @@ function guidedWorkout() {
   const current = queue.find(item => !item.set.done);
   const done = queue.filter(item => item.set.done).length;
   const title = shortMode ? 'Коротке тренування' : DAYS[day].name;
+  const addExercise = addExerciseButton(session);
   const header = `<header class="guided-header row">
     <button class="secondary quiet" data-action="leave-guided">← Сьогодні</button>
     <span class="muted">${done}/${queue.length} підходів</span>
@@ -504,6 +554,7 @@ function guidedWorkout() {
       <p class="muted">${done} з ${queue.length} підходів.</p>
       ${session.finished ? workoutSummary(session) : guidedEfforts(session, true)}</div>
       <footer class="guided-controls">
+        <div class="workout-edit-actions">${addSetButton(session, session.lastCompleted?.exercise ?? queue.at(-1)?.exercise)}${addExercise}</div>
         ${session.finished ? '<button class="primary" data-action="leave-guided">На головну</button>' :
           '<button class="primary" data-action="finish">Завершити тренування</button>'}
         ${undoSetButton(session)}
@@ -519,7 +570,10 @@ function guidedWorkout() {
   if (rest) {
     return `<section class="guided guided-rest">${header}
       <div id="timer-host">${rest}</div>
-      <footer class="guided-controls">${links}</footer>
+      <footer class="guided-controls">
+        <div class="workout-edit-actions">${addSetButton(session, session.rest.exercise)}${addExercise}</div>
+        ${links}
+      </footer>
     </section>`;
   }
 
@@ -552,6 +606,7 @@ function guidedWorkout() {
         ${setNumberField(current, 'reps', repsLabel, repsLabel === 'Секунди' ? 5 : 1, 999)}
       </div>
       <button class="primary" data-complete="${exercise}:${index}" aria-label="Завершити підхід ${index + 1}">Готово <span aria-hidden="true">✓</span></button>
+      <div class="workout-edit-actions">${addSetButton(session, exercise)}${addExercise}</div>
       ${links}
     </footer>
   </section>`;
@@ -622,6 +677,7 @@ function workout() {
         <label class="field"><small>${repsUnit(exercise)}</small><input aria-label="Повторення або час" type="number" inputmode="numeric" min="0" max="999"
           value="${escapeHtml(set.reps)}" data-set="${index}:${setIndex}:reps"></label>
         <input aria-label="Виконано" type="checkbox" ${set.done ? 'checked' : ''} data-set="${index}:${setIndex}:done"></div>`).join('')}
+      ${addSetButton(session, index)}
       ${effortControl(session, index)}
     </section>`;
   }).join('');
@@ -639,6 +695,7 @@ function workout() {
       <button class="secondary bigbtn" data-move="1" ${position >= indexes.length - 1 ? 'disabled' : ''}>Далі →</button>
     </div>
     ${canMove ? '<button class="secondary quiet" data-action="move-workout">Перенести заняття</button>' : ''}
+    ${addExerciseButton(session)}
   </div>
   <div class="card">${cards}
     <button class="primary" data-action="finish">${session.finished ? 'Зберегти зміни' : 'Завершити тренування'}</button>
@@ -879,6 +936,37 @@ if (b.dataset.complete) {
   render();
   return;
 }
+if (b.dataset.addSet !== undefined) {
+  const index = Number(b.dataset.addSet);
+  const session = getSession(sessionDate, day);
+  const sets = session.sets[index];
+  const last = sets?.at(-1);
+  if (session.finished || !last) return;
+  sets.push({ kg: last.kg, reps: last.reps, done: false });
+  if (session.effort) delete session.effort[index];
+  save();
+  render();
+  return;
+}
+if (b.dataset.addExercise !== undefined) {
+  const id = Number(b.dataset.addExercise);
+  const session = getSession(sessionDate, day);
+  if (appendExercise(session, id)) {
+    el('modal').querySelector('dialog')?.close();
+    if (page === 'plan') activeExercise = session.sets.length - 1;
+    render();
+    if (page === 'plan') {
+      el('exercise-' + activeExercise)?.scrollIntoView({ block: 'start' });
+    } else {
+      const status = document.createElement('p');
+      status.className = 'hint workout-edit-status';
+      status.setAttribute('role', 'status');
+      status.textContent = 'Додано в кінець заняття · ' + CATALOG.get(id)[0];
+      document.querySelector('.guided-controls').prepend(status);
+    }
+  }
+  return;
+}
 if (b.dataset.info !== undefined) {
   openTechnique(Number(b.dataset.info), b);
   return;
@@ -937,6 +1025,7 @@ if(b.dataset.move!==undefined){const indexes=getSession(sessionDate,day).sets.fl
   window.scrollTo(0, 0);
   return;
 }switch(b.dataset.action){case'closemodal':el('modal').querySelector('dialog')?.close();break;case'train':openTodayWorkout(false,b);window.scrollTo(0,0);break;
+case'choose-exercise':openExerciseCatalog(getSession(sessionDate,day),b);break;
 case'short':openTodayWorkout(true,b);window.scrollTo(0,0);break;
 case'move-workout':openMove(b);break;
 case'confirm-move': {
@@ -1025,6 +1114,10 @@ function validBackup(data) {
   return Object.entries(data.logs).every(([key, log]) => {
     if (!record(log) || !date(log.date) || !Number.isInteger(log.day) || log.day < 0 || log.day >= DAYS.length ||
       !Array.isArray(log.sets) || (log.completedAt && typeof log.completedAt !== 'string')) return false;
+    if (log.extraExercises !== undefined && (!Array.isArray(log.extraExercises) ||
+      !log.extraExercises.every(id => CATALOG.has(id)) ||
+      (log.extraExercises.length && (oldPlanRecord(key, log) ||
+        log.sets.length !== DAYS[log.day].ex.length + log.extraExercises.length)))) return false;
     if (log.substitutions && (!record(log.substitutions) || !Object.entries(log.substitutions).every(([slot, id]) =>
       /^\d+$/.test(slot) && Boolean(DAYS[log.day].ex[slot]) && CATALOG.has(id)))) return false;
     if (log.effort && (!record(log.effort) || !Object.entries(log.effort).every(([slot, value]) =>

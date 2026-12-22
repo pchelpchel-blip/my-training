@@ -314,3 +314,8 @@ details[open] > summary::after { transform: rotate(45deg); }
 .rest-card .effort-control { margin: 0 0 10px; }
 .effort-pending { margin-bottom: 10px; }
 .effort-pending summary { min-height: 44px; color: var(--muted); font-size: 13px; }
+.workout-edit-actions { display: flex; flex-wrap: wrap; gap: 6px; }
+.workout-edit-actions:empty { display: none; }
+.workout-edit-actions .secondary { flex: 1 1 110px; }
+.workout-edit-status { margin: 0; }
+.exercise [data-add-set], .active-panel [data-action=choose-exercise] { margin-top: 4px; }
