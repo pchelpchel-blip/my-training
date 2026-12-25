@@ -141,7 +141,7 @@ function openDialog(title, content, button) {
 }
 
 function openTechnique(index, button) {
-  const session = getSession(sessionDate, day);
+  const session = previewSession();
   openDialog(sessionExercises(session)[index][0], exerciseTechnique(session, index), button);
 }
 
@@ -192,7 +192,7 @@ function appendExercise(session, id) {
 }
 
 function openReplacement(index, button) {
-  const session = getSession(sessionDate, day);
+  const session = previewSession();
   const original = TECHNIQUE_BY_DAY[day][index];
   const choices = replacementIds(session, index).map(id => {
     const exercise = id === original ? DAYS[day].ex[index] : CATALOG.get(id);
@@ -232,8 +232,8 @@ function originalExerciseIndex(dayIndex, exerciseIndex) {
 function previousExerciseSets(dayIndex, exerciseIndex, date) {
   const name = DAYS[dayIndex].ex[exerciseIndex][0];
   return Object.entries(state.logs)
-    .filter(([, log]) => log.day === dayIndex && log.finished && !log.short && log.date < date)
-    .sort(([, a], [, b]) => b.date.localeCompare(a.date))
+    .filter(([, log]) => log.day === dayIndex && log.finished && !log.short && workoutDate(log) < date)
+    .sort(([, a], [, b]) => compareWorkouts(a, b))
     .map(([key, log]) => {
       const index = logExercises(key, log).findIndex((exercise, index) => exercise[0] === name &&
         log.sets[index]?.some(set => set.done));
@@ -254,6 +254,10 @@ function unfinishedOriginalSession(date, dayIndex, short) {
 function getSession(date, dayIndex, short = shortMode) {
   const key = sessionKey(date, dayIndex, short);
   return state.logs[key] ??= createSession(date, dayIndex, short);
+}
+
+function previewSession() {
+  return state.logs[sessionKey(sessionDate, day, shortMode)] ?? createSession(sessionDate, day, shortMode);
 }
 
 function createSession(date, dayIndex, short) {
@@ -284,6 +288,37 @@ function suggest(dayIndex, exerciseIndex, initial, date) {
 }
 const WEEKDAYS = ['Пн', 'Вт', 'Ср', 'Чт', 'Пт', 'Сб', 'Нд'];
 
+function workoutDate(session) {
+  if (session.performedOn) return session.performedOn;
+  // Older records could store the template's weekday as the workout date.
+  const completed = new Date(session.completedAt);
+  return session.finished && session.completedAt && Number.isFinite(completed.getTime()) &&
+    !incomingWorkout(session.date, session.day) ? localDate(completed) : session.date;
+}
+
+function compareWorkouts(a, b) {
+  return workoutDate(b).localeCompare(workoutDate(a)) || (b.completedAt ?? '').localeCompare(a.completedAt ?? '');
+}
+
+function workoutsOn(date) {
+  return Object.entries(state.logs).filter(([, session]) => session.finished && workoutDate(session) === date)
+    .sort(([, a], [, b]) => compareWorkouts(a, b));
+}
+
+function startOptions(date, planDay, saved = workoutsOn(date)) {
+  return [false, true].map(short => {
+    const key = sessionKey(date, planDay, short);
+    const draft = state.logs[key] ?? unfinishedOriginalSession(date, planDay, short);
+    const inProgress = draft && !draft.finished &&
+      (draft.startedAt || draft.sets.some(sets => sets.some(set => set.done)));
+    const completed = saved.find(([, session]) => session.day === planDay && !!session.short === short);
+    const label = inProgress ? (short ? 'Продовжити коротке тренування' : 'Продовжити тренування') :
+      completed || draft?.finished ? (short ? 'Переглянути коротке тренування' : 'Переглянути тренування') :
+      short ? 'Маю лише 15 хвилин' : 'Почати тренування';
+    return { short, inProgress, label, review: completed?.[0] };
+  });
+}
+
 function home() {
   const now = new Date();
   const today = localDate(now);
@@ -293,18 +328,23 @@ function home() {
   const monday = new Date(now);
   monday.setDate(now.getDate() - todayIndex);
   const weekStart = localDate(monday);
-  const sessions = Object.values(state.logs).filter(s => s.finished && s.date >= weekStart && s.date <= today);
-  const completedDates = new Set(sessions.map(session => session.date));
-  const incoming = incomingWorkout(today);
+  const completedDates = new Set(Object.values(state.logs).filter(s => s.finished)
+    .map(workoutDate).filter(date => date >= weekStart && date <= today));
+  const plans = new Set(calendarMoves().filter(move => move.to === today).map(move => move.day));
+  const savedToday = workoutsOn(today);
   const outgoing = movedWorkout(today, todayIndex);
+  if (!outgoing && workout.ex.length) plans.add(todayIndex);
+  DAYS.forEach(({ ex }, planDay) => {
+    if (ex.length && startOptions(today, planDay, savedToday).some(option => option.inProgress)) plans.add(planDay);
+  });
+  if (!plans.size && !outgoing) plans.add(todayIndex);
   const week = WEEKDAYS.map((label, index) => {
-    const weekday = new Date(monday);
-    weekday.setDate(monday.getDate() + index);
-    const completed = completedDates.has(localDate(weekday));
-    const rest = DAYS[index].ex.length === 0;
-    const status = completed ? ' · тренування виконано' : rest ? ' · відновлення' : '';
-    return `<li class="${completed ? 'week-done' : rest ? 'week-rest' : ''}"${index === todayIndex ? ' aria-current="date"' : ''}>
-      <span aria-hidden="true">${label}${completed ? ' ✓' : ''}</span><span class="sr-only">${label}${status}</span></li>`;
+    const weekday = dayInWeek(weekStart, index);
+    const completed = completedDates.has(weekday);
+    const status = completed ? ' · тренування виконано' : '';
+    return `<li><button type="button" class="${completed ? 'week-done' : 'week-day'}" data-week-date="${weekday}"
+      ${weekday === today ? 'aria-current="date"' : ''}><span aria-hidden="true">${label}${completed ? ' ✓' : ''}</span>
+      <span class="sr-only">${label}, ${dateLabel(weekday)}${status}</span></button></li>`;
   }).join('');
 
   return `<header class="today-header">
@@ -313,40 +353,47 @@ function home() {
   </header>
   <p class="today-date">${date}</p>
   <h1 class="page-title">Сьогодні</h1>
-  ${incoming ? homeWorkoutCard(today, incoming.day, incoming) : ''}
-  ${outgoing ? `<section class="card"><h2>${workout.name}</h2><p>Перенесено на ${dateLabel(outgoing.to)}.</p></section>` :
-    incoming?.day === todayIndex || (incoming && !workout.ex.length) ? '' : homeWorkoutCard(today, todayIndex)}
+  ${[...plans].map(planDay => homeWorkoutCard(today, planDay, savedToday)).join('')}
+  ${outgoing ? `<section class="card"><p>${workout.name} · перенесено на ${dateLabel(outgoing.to)}.</p></section>` : ''}
+  <button class="secondary choose-workout" data-choose-workout="${today}">Обрати інше тренування</button>
   <section class="today-week">
-    <div class="row"><h2>Цього тижня</h2><span class="muted">Занять виконано · ${sessions.length}</span></div>
+    <div class="row"><h2>Цього тижня</h2><span class="muted">Днів із тренуванням · ${completedDates.size}</span></div>
     <ol class="week-days" aria-label="Тренування цього тижня">${week}</ol>
   </section>`;
 }
 
-function homeWorkoutCard(date, planDay, move) {
+function homeWorkoutCard(date, planDay, saved) {
   const workout = DAYS[planDay];
-  const fullSession = state.logs[sessionKey(date, planDay, false)];
-  const shortSession = state.logs[sessionKey(date, planDay, true)];
-  const oldShort = shortSession ?? unfinishedOriginalSession(date, planDay, true);
-  const shortInProgress = !shortSession?.finished && oldShort?.sets.some(sets => sets.some(set => set.done));
-  const unfinished = fullSession ? null : unfinishedOriginalSession(date, planDay, false);
-  const previousSets = workout.ex.flatMap((_, index) => unfinished?.sets[originalExerciseIndex(planDay, index)] ?? []);
-  const fullInProgress = !fullSession?.finished &&
-    (fullSession?.sets.flat() ?? previousSets).some(set => set.done);
-  const fullLabel = fullSession?.finished ? 'Переглянути тренування' :
-    fullInProgress ? 'Продовжити тренування' : 'Почати тренування';
-  const shortLabel = shortSession?.finished ? 'Переглянути коротке тренування' :
-    shortInProgress ? 'Продовжити коротке тренування' : 'Маю лише 15 хвилин';
-  const preferShort = shortInProgress && !fullInProgress;
-  const primaryAction = preferShort ? 'short' : 'train';
+  const move = incomingWorkout(date, planDay);
+  const [full, short] = startOptions(date, planDay, saved);
+  const options = short.inProgress && !full.inProgress ? [short, full] : [full, short];
   const launch = `data-plan-day="${planDay}" data-plan-date="${date}"`;
   return `<section class="today-hero">
     ${move ? `<p class="today-details">Перенесено з ${dateLabel(move.from)}</p>` : ''}
     <h2>${workout.name}</h2>
     ${workout.ex.length ? `<p class="today-details">${workout.ex.length} вправ · ${planDay === 2 ? 'до 20 хв' : 'до 40 хв'} · розминка 5 хв</p>
-      <button class="primary" data-action="${primaryAction}" ${launch}>${preferShort ? shortLabel : fullLabel} <span aria-hidden="true">→</span></button>
-      <button class="secondary" data-action="${preferShort ? 'train' : 'short'}" ${launch}>${preferShort ? fullLabel : shortLabel}</button>` :
+      ${options.map(({ short, inProgress, label, review }, index) => `<button class="${index ? 'secondary' : 'primary'}"
+        ${review && !inProgress ? `data-review="${escapeHtml(review)}"` : `data-action="${short ? 'short' : 'train'}" ${launch}`}>
+        ${label}${index ? '' : ' <span aria-hidden="true">→</span>'}</button>`).join('')}` :
       `<button class="primary" data-action="train" ${launch}>Переглянути день <span aria-hidden="true">→</span></button>`}
   </section>`;
+}
+
+function openWorkoutPicker(date, button) {
+  const options = DAYS.map(({ name, ex }, index) => ex.length ? `<option value="${index}">${name}</option>` : '').join('');
+  openDialog('Обрати тренування', `<form class="stack" id="workout-picker">
+    <label class="field">Дата тренування<input name="date" type="date" value="${date}" required></label>
+    <div class="field"><label for="picker-program">Програма</label><select id="picker-program" name="day">${options}</select></div>
+    <div class="field"><label for="picker-format">Формат</label><select id="picker-format" name="format"><option value="full">Повне</option><option value="short">Коротке · 15 хв</option></select></div>
+    <button class="primary" type="submit">Відкрити тренування</button>
+  </form>`, button);
+}
+
+function openCalendarDay(date, button) {
+  const items = workoutsOn(date).map(([key, session]) => `<button class="secondary replacement-choice" data-review="${escapeHtml(key)}">
+    <strong>${escapeHtml(workoutName(key, session))}</strong><small>${session.short ? 'Коротке' : 'Повне'} тренування</small></button>`).join('');
+  openDialog(dateLabel(date), `<div class="stack">${items || '<p class="hint">За цей день немає завершених тренувань.</p>'}
+    <button class="primary" data-choose-workout="${date}">Обрати тренування на цей день</button></div>`, button);
 }
 
 function workoutSets(session) {
@@ -387,13 +434,13 @@ function exerciseHistory(name) {
       return { session, index, sets: session.sets[index] };
     })
     .filter(({ sets }) => sets?.some(set => set.done))
-    .sort(({ session: a }, { session: b }) =>
-      b.date.localeCompare(a.date) || (b.completedAt ?? '').localeCompare(a.completedAt ?? ''));
+    .sort(({ session: a }, { session: b }) => compareWorkouts(a, b));
 }
 
 function previousExercise(session, exercise) {
+  const date = workoutDate(session);
   return exerciseHistory(exercise[0]).find(({ session: previous }) => previous !== session &&
-    (previous.date < session.date || (previous.date === session.date && previous.completedAt &&
+    (workoutDate(previous) < date || (workoutDate(previous) === date && previous.completedAt &&
       previous.completedAt < (session.completedAt ?? new Date().toISOString()))));
 }
 
@@ -551,13 +598,13 @@ function guidedWorkout() {
     return `<section class="guided">${header}
       <div class="guided-content guided-summary"><div class="eyebrow">${title}</div>
       <h1>${session.finished ? 'Тренування збережено' : 'Усі підходи виконано'}</h1>
-      <p class="muted">${done} з ${queue.length} підходів.</p>
+      <p class="muted">${dateLabel(workoutDate(session))} · ${done} з ${queue.length} підходів</p>
       ${session.finished ? workoutSummary(session) : guidedEfforts(session, true)}</div>
       <footer class="guided-controls">
         <div class="workout-edit-actions">${addSetButton(session, session.lastCompleted?.exercise ?? queue.at(-1)?.exercise)}${addExercise}</div>
         ${session.finished ? '<button class="primary" data-action="leave-guided">На головну</button>' :
           '<button class="primary" data-action="finish">Завершити тренування</button>'}
-        ${undoSetButton(session)}
+        ${session.finished ? workoutDateEdit(sessionKey(sessionDate, day, shortMode), session) : undoSetButton(session)}
         <button class="secondary quiet" data-action="open-plan">Відкрити список вправ</button>
       </footer></section>`;
   }
@@ -589,7 +636,7 @@ function guidedWorkout() {
       <div class="row guided-position"><span>Вправа ${exerciseOrder.indexOf(exercise) + 1} з ${exerciseOrder.length}</span>
         <strong class="current-set">${setLabel(current)}</strong></div>
       <h1>${name}</h1>
-      ${previousSet?.done ? `<div class="previous-set row"><span>Минулого разу <small>${dateLabel(previous.session.date)}</small></span>
+      ${previousSet?.done ? `<div class="previous-set row"><span>Минулого разу <small>${dateLabel(workoutDate(previous.session))}</small></span>
         <strong>${setResult(exerciseData, previousSet)}</strong></div>` : ''}
       ${guidedEfforts(session)}
       <details class="guided-technique">
@@ -613,12 +660,31 @@ function guidedWorkout() {
 }
 
 function openTodayWorkout(short, button) {
-  sessionDate = button.dataset.planDate ?? localDate();
-  day = Number(button.dataset.planDay ?? (new Date().getDay() + 6) % 7);
-  shortMode = short && DAYS[day].ex.length > 0;
+  launchWorkout(button.dataset.planDate, Number(button.dataset.planDay), short);
+}
+
+function launchWorkout(date, planDay, short) {
+  sessionDate = date;
+  day = planDay;
+  shortMode = short;
   activeExercise = 0;
+  const option = startOptions(date, planDay)[Number(short)];
+  if (option.review && !option.inProgress) {
+    openSavedWorkout(option.review, true);
+    return;
+  }
   page = DAYS[day].ex.length ? 'guided' : 'plan';
+  if (page === 'guided') startGuidedSession();
   render();
+  window.scrollTo(0, 0);
+}
+
+function startGuidedSession() {
+  const session = getSession(sessionDate, day);
+  if (!session.finished && !session.startedAt) {
+    session.startedAt = new Date().toISOString();
+    save();
+  }
 }
 
 function openMove(button) {
@@ -643,23 +709,29 @@ function plan() {
     <p>Перенесено на ${dateLabel(outgoing.to)}.</p>
     <button class="secondary" data-move-date="${outgoing.to}">Відкрити перенесене заняття</button></section>` : '';
   return `<h1>Програма</h1>
-    <div class="daystrip">${WEEKDAYS.map((label, index) =>
-      `<button class="daybtn${day === index ? ' active' : ''}" data-day="${index}">${label}</button>`).join('')}</div>
+    <div class="plan-date">${dates}<button class="secondary" data-action="date-today">На сьогодні</button></div>
+    <div class="plan-templates">
+      <span class="muted" id="template-label">Шаблон тренування</span>
+      <div class="daystrip" role="group" aria-labelledby="template-label">${WEEKDAYS.map((label, index) =>
+        `<button class="daybtn${day === index ? ' active' : ''}" aria-label="${label} · ${DAYS[index].name}"
+          aria-pressed="${day === index}" data-day="${index}">${label}</button>`).join('')}</div>
+    </div>
     <h2>${workoutDay.name}${shortMode ? ' · 15 хв' : ''}</h2>
     ${incoming ? `<p class="hint">Перенесено з ${dateLabel(incoming.from)}.</p>` : ''}
-    ${dates}
-    ${outgoing ? destination : workoutDay.ex.length ? workout() : '<div class="card">День відновлення.</div>'}`;
+    ${destination}
+    ${workoutDay.ex.length ? workout() : `<div class="card stack">
+      <p>День відновлення</p><button class="secondary" data-choose-workout="${sessionDate}">Обрати тренування</button></div>`}`;
 }
 
 function workout() {
-  const session = getSession(sessionDate, day);
+  const session = previewSession();
   const exercises = sessionExercises(session);
   const queue = workoutSets(session);
   const indexes = session.sets.flatMap((sets, index) => sets.length ? [index] : []);
   if (!indexes.includes(activeExercise)) activeExercise = indexes[0];
   const position = indexes.indexOf(activeExercise);
   const done = queue.filter(item => item.set.done).length;
-  const canMove = [false, true].every(short =>
+  const canMove = !movedWorkout(sessionDate, day) && [false, true].every(short =>
     !state.logs[sessionKey(sessionDate, day, short)]?.finished &&
     !state.logs[sessionKey(sessionDate, day, short, '')]?.finished);
   const cards = exercises.map((exercise, index) => {
@@ -689,6 +761,7 @@ function workout() {
   <div class="active-panel">
     <div class="eyebrow">Активна вправа ${position + 1}/${indexes.length}</div>
     <h2>${escapeHtml(exercises[activeExercise]?.[0] ?? 'Програма')}</h2>
+    ${session.finished ? workoutDateEdit(sessionKey(sessionDate, day, shortMode), session) : ''}
     <button class="primary" data-action="guided-from-plan">Відкрити режим тренування</button>
     <div class="row plan-exercise-controls">
       <button class="secondary bigbtn" data-move="-1" ${position <= 0 ? 'disabled' : ''}>← Назад</button>
@@ -698,7 +771,7 @@ function workout() {
     ${addExerciseButton(session)}
   </div>
   <div class="card">${cards}
-    <button class="primary" data-action="finish">${session.finished ? 'Зберегти зміни' : 'Завершити тренування'}</button>
+    <button class="primary" data-action="finish"${session.finished || done ? '' : ' disabled'}>${session.finished ? 'Зберегти зміни' : 'Завершити тренування'}</button>
     ${session.finished ? workoutSummary(session) : undoSetButton(session)}</div>`;
 }
 
@@ -706,15 +779,47 @@ function oldPlanRecord(key, session) {
   return key !== sessionKey(session.date, session.day, !!session.short);
 }
 
+function workoutName(key, session) {
+  return (oldPlanRecord(key, session) ? ORIGINAL_DAYS : DAYS)[session.day].name;
+}
+
+function workoutDateEdit(key, session) {
+  return `<button class="secondary quiet" data-edit-workout-date="${escapeHtml(key)}">Виконано ${dateLabel(workoutDate(session))} · змінити дату</button>`;
+}
+
+function openWorkoutDateEdit(key, button) {
+  const session = state.logs[key];
+  openDialog('Змінити дату виконання', `<form class="stack" id="workout-date-editor">
+    <input type="hidden" name="key" value="${escapeHtml(key)}">
+    <label class="field">Дата виконання<input name="date" type="date" required value="${workoutDate(session)}"></label>
+    <button class="primary" type="submit">Зберегти дату</button>
+  </form>`, button);
+}
+
+function openSavedWorkout(key, guided = false) {
+  const session = state.logs[key];
+  if (oldPlanRecord(key, session)) {
+    historyKey = key;
+    page = 'history';
+  } else {
+    sessionDate = session.date;
+    day = session.day;
+    shortMode = !!session.short;
+    activeExercise = 0;
+    page = guided ? 'guided' : 'plan';
+  }
+  render();
+  window.scrollTo(0, 0);
+}
+
 function workoutHistory() {
   return Object.entries(state.logs)
     .filter(([key, session]) => session.finished || (oldPlanRecord(key, session) && session.sets.some(sets => sets.some(set => set.done))))
-    .sort(([, a], [, b]) => b.date.localeCompare(a.date))
+    .sort(([, a], [, b]) => compareWorkouts(a, b))
     .slice(0, 30)
     .map(([key, session]) => {
-      const planDay = (oldPlanRecord(key, session) ? ORIGINAL_DAYS : DAYS)[session.day];
-      return `<div class="history row"><span>${escapeHtml(session.date)}<br>
-        <small>${escapeHtml(planDay.name)}${session.short ? ' · 15 хв' : ''}${session.finished ? '' : ' · Незавершене'}</small></span>
+      return `<div class="history row"><span>${escapeHtml(workoutDate(session))}<br>
+        <small>${escapeHtml(workoutName(key, session))}${session.short ? ' · 15 хв' : ''}${session.finished ? '' : ' · Незавершене'}</small></span>
         <button class="secondary" data-open="${escapeHtml(key)}">Відкрити</button></div>`;
     }).join('') || '<p class="muted">Поки немає завершених тренувань.</p>';
 }
@@ -733,7 +838,8 @@ function archivedWorkout() {
     return `<section class="card"><h2>${escapeHtml(name)}</h2><ul>${rows}</ul></section>`;
   }).join('');
   return `<button class="secondary" data-page="progress">← Історія тренувань</button>
-    <h1>${escapeHtml(planDay.name)}</h1><p class="muted">${escapeHtml(session.date)}${session.short ? ' · 15 хв' : ''} · Архів програми</p>${exercises}`;
+    <h1>${escapeHtml(planDay.name)}</h1><p class="muted">${escapeHtml(workoutDate(session))}${session.short ? ' · 15 хв' : ''} · Архів програми</p>
+    ${session.finished ? workoutDateEdit(historyKey, session) : ''}${exercises}`;
 }
 
 function exerciseAnalytics() {
@@ -748,7 +854,7 @@ function exerciseAnalytics() {
   if (!exercises.has(selectedExercise)) selectedExercise = options.find(name => exerciseHistory(name).length) ?? options[0];
   const exercise = exercises.get(selectedExercise);
   const results = exerciseHistory(selectedExercise).slice(0, 12).map(({ session, sets }) => ({
-    date: session.date,
+    date: workoutDate(session),
     set: sets.filter(set => set.done).reduce((best, set) => {
       const weightDifference = weighted(exercise) ? Number(set.kg) - Number(best.kg) : 0;
       return weightDifference > 0 || (weightDifference === 0 && Number(set.reps) > Number(best.reps)) ? set : best;
@@ -1009,24 +1115,55 @@ if (b.dataset.moveDate) {
   render();
   return;
 }
-if(b.dataset.move!==undefined){const indexes=getSession(sessionDate,day).sets.flatMap((sets,i)=>sets.length?[i]:[]);activeExercise=indexes[indexes.indexOf(activeExercise)+Number(b.dataset.move)]??activeExercise;render();el('exercise-'+activeExercise)?.scrollIntoView({behavior:'smooth',block:'center'});return}if(b.dataset.page){page=b.dataset.page;if(page==='plan')shortMode=false;render();window.scrollTo(0,0);return}if(b.dataset.day!==undefined){day=Number(b.dataset.day);sessionDate=dayInWeek(sessionDate,day);shortMode=false;activeExercise=0;render();return}if (b.dataset.open) {
-  const session = state.logs[b.dataset.open];
-  if (oldPlanRecord(b.dataset.open, session)) {
-    historyKey = b.dataset.open;
-    page = 'history';
-  } else {
-    sessionDate = session.date;
-    day = session.day;
-    shortMode = !!session.short;
+if (b.dataset.weekDate) {
+  openCalendarDay(b.dataset.weekDate, b);
+  return;
+}
+if (b.dataset.chooseWorkout) {
+  const opener = document.querySelector('.choose-workout') ?? b;
+  openWorkoutPicker(b.dataset.chooseWorkout, opener);
+  return;
+}
+if (b.dataset.editWorkoutDate) {
+  openWorkoutDateEdit(b.dataset.editWorkoutDate, b);
+  return;
+}
+if (b.dataset.open || b.dataset.review) {
+  el('modal').querySelector('dialog')?.close();
+  openSavedWorkout(b.dataset.open || b.dataset.review, !!b.dataset.review);
+  return;
+}
+if (b.dataset.day !== undefined) {
+  day = Number(b.dataset.day);
+  shortMode = false;
+  activeExercise = 0;
+  render();
+  document.querySelector(`[data-day="${day}"]`)?.focus();
+  return;
+}
+if (b.dataset.page) {
+  page = b.dataset.page;
+  if (page === 'plan') {
+    sessionDate = localDate();
+    day = (new Date().getDay() + 6) % 7;
+    shortMode = false;
     activeExercise = 0;
-    page = 'plan';
   }
   render();
   window.scrollTo(0, 0);
   return;
-}switch(b.dataset.action){case'closemodal':el('modal').querySelector('dialog')?.close();break;case'train':openTodayWorkout(false,b);window.scrollTo(0,0);break;
-case'choose-exercise':openExerciseCatalog(getSession(sessionDate,day),b);break;
-case'short':openTodayWorkout(true,b);window.scrollTo(0,0);break;
+}
+if (b.dataset.move !== undefined) {
+  const indexes = previewSession().sets.flatMap((sets, index) => sets.length ? [index] : []);
+  activeExercise = indexes[indexes.indexOf(activeExercise) + Number(b.dataset.move)] ?? activeExercise;
+  render();
+  el('exercise-' + activeExercise)?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+  return;
+}
+switch(b.dataset.action){case'closemodal':el('modal').querySelector('dialog')?.close();break;case'train':openTodayWorkout(false,b);break;
+case'choose-exercise':openExerciseCatalog(previewSession(),b);break;
+case'short':openTodayWorkout(true,b);break;
+case'date-today':sessionDate=localDate();render();break;
 case'move-workout':openMove(b);break;
 case'confirm-move': {
   const to = el('move-date').value;
@@ -1054,8 +1191,22 @@ case'save-plates': {
   break;
 }
 case'leave-guided':page='home';render();window.scrollTo(0,0);break;
-case'guided-from-plan':page='guided';render();window.scrollTo(0,0);break;
-case'open-plan':page='plan';render();window.scrollTo(0,0);break;case'finish':{let s=getSession(sessionDate,day);delete s.rest;s.finished=true;s.completedAt ||= new Date().toISOString();save();render();break}case'extend-rest': {
+case'guided-from-plan':startGuidedSession();page='guided';render();window.scrollTo(0,0);break;
+case'open-plan':page='plan';render();window.scrollTo(0,0);break;
+case'finish': {
+  const session = getSession(sessionDate, day);
+  if (!session.finished && !session.sets.some(sets => sets.some(set => set.done))) break;
+  delete session.rest;
+  if (!session.finished) {
+    session.finished = true;
+    session.completedAt = new Date().toISOString();
+    session.performedOn = sessionDate;
+  }
+  save();
+  render();
+  break;
+}
+case'extend-rest': {
   const session = getSession(sessionDate, day);
   if (session.rest?.until > Date.now()) {
     session.rest.until += 30_000;
@@ -1078,6 +1229,29 @@ case'undo-set': {
   break;
 }
 case'stoptimer':delete getSession(sessionDate,day).rest;save();render();break;case'addweight':{let v=Number(el('weight-value').value),date=el('weight-date').value;if(!date||!Number.isFinite(v)||v<30||v>300){alert('Перевір дату та вагу');break}state.weights=state.weights.filter(x=>x.date!==date);state.weights.push({date,weight:v});state.weights.sort((a,b)=>a.date.localeCompare(b.date));let waist=el('waist-value').value;if(waist!==''){let w=Number(waist);if(!Number.isFinite(w)||w<40||w>200){alert('Перевір об’єм талії');break}state.waists ||= [];state.waists=state.waists.filter(x=>x.date!==date);state.waists.push({date,waist:w})}save();render();break}case'saveprofile':state.startDate=el('start-date').value||state.startDate;state.profile.waist=el('waist').value;if(state.profile.waist){state.waists ||= [];if(!state.waists.length)state.waists.push({date:localDate(),waist:Number(state.profile.waist)})}state.profile.pushups=el('pushups').value;save();alert('Збережено');break;case'export':{let blob=new Blob([JSON.stringify(state,null,2)],{type:'application/json'}),url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download='my-training-backup-'+localDate()+'.json';document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),30000);break}}});
+document.addEventListener('submit', event => {
+  const form = event.target;
+  if (form.id !== 'workout-picker' && form.id !== 'workout-date-editor') return;
+  event.preventDefault();
+  const values = new FormData(form);
+  const date = values.get('date');
+  if (!validDate(date)) return;
+  if (form.id === 'workout-date-editor') {
+    const session = state.logs[values.get('key')];
+    if (!session?.finished) return;
+    session.performedOn = date;
+    save();
+    form.closest('dialog').close();
+    render();
+    document.querySelector('[data-edit-workout-date]')?.focus();
+    return;
+  }
+  const planDay = Number(values.get('day'));
+  if (!DAYS[planDay]?.ex.length) return;
+  form.closest('dialog').close();
+  launchWorkout(date, planDay, values.get('format') === 'short');
+});
+
 function updateNextWeight(session) {
   const output = el('rest-next-weight');
   const next = output && workoutSets(session).find(item => !item.set.done);
@@ -1113,7 +1287,9 @@ function validBackup(data) {
       !data.waists.every(item => record(item) && date(item.date) && numeric(item.waist)))) return false;
   return Object.entries(data.logs).every(([key, log]) => {
     if (!record(log) || !date(log.date) || !Number.isInteger(log.day) || log.day < 0 || log.day >= DAYS.length ||
-      !Array.isArray(log.sets) || (log.completedAt && typeof log.completedAt !== 'string')) return false;
+      !Array.isArray(log.sets) || (log.completedAt && typeof log.completedAt !== 'string') ||
+      (log.performedOn !== undefined && !date(log.performedOn)) ||
+      (log.startedAt !== undefined && typeof log.startedAt !== 'string')) return false;
     if (log.extraExercises !== undefined && (!Array.isArray(log.extraExercises) ||
       !log.extraExercises.every(id => CATALOG.has(id)) ||
       (log.extraExercises.length && (oldPlanRecord(key, log) ||
@@ -1162,6 +1338,7 @@ document.addEventListener('change', async event => {
   }
   if (input.id === 'session-date') {
     if (validDate(input.value)) sessionDate = input.value;
+    activeExercise = 0;
     render();
     return;
   }

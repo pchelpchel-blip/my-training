@@ -84,7 +84,7 @@ function moveWorkout(from, dayIndex, to) {
   const previous = incomingWorkout(from, dayIndex);
   const originalDate = previous?.from ?? from;
   const moves = calendarMoves().filter(move => move !== previous);
-  if (moves.some(move => move.to === to || (move.day === dayIndex && move.from === to))) {
+  if (moves.some(move => move.day === dayIndex && (move.to === to || move.from === to))) {
     return 'На цю дату вже є перенесене заняття. Вибери іншу дату.';
   }
   const logs = { ...state.logs };

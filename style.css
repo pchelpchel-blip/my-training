@@ -133,14 +133,18 @@ nav small { display: block; margin-top: 4px; font-size: 11px; color: inherit; }
 .today-hero h2 { font-size: clamp(32px, 10vw, 54px); line-height: 1.03; letter-spacing: -.055em; margin: 0 0 10px; }
 .today-details { color: var(--muted); margin-bottom: 16px; font-size: 14px; line-height: 1.45; }
 .today-hero .secondary { width: 100%; margin-top: 8px; background: transparent; }
+.choose-workout { width: 100%; margin-top: 10px; }
 .today-week { margin-top: 20px; }
 .today-week h2 { margin: 0; font-size: 17px; }
 .today-week .row { flex-wrap: wrap; }
 .week-days { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 4px; padding: 0; margin: 9px 0; list-style: none; }
-.week-days li { padding: 8px 1px; text-align: center; background: var(--panel); border-radius: 8px; font-size: 12px; }
-.week-days .week-rest { background: transparent; color: var(--muted); }
+.week-days button { width: 100%; min-height: 44px; padding: 4px 1px; background: var(--panel); color: var(--muted); border: 1px solid transparent; border-radius: 8px; font-size: 13px; }
 .week-days .week-done { color: var(--mint); }
 .week-days [aria-current=date] { background: var(--mint); color: var(--on-mint); font-weight: 750; }
+.plan-date { display: flex; align-items: end; flex-wrap: wrap; gap: 8px; margin: 12px 0; }
+.plan-date .field { min-width: 150px; }
+.plan-templates { margin-bottom: 12px; }
+.plan-templates > span { font-size: 13px; }
 
 .is-guided main {
   padding-top: calc(8px + env(safe-area-inset-top));
