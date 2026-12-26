@@ -717,6 +717,7 @@ function launchWorkout(date, planDay, short) {
 }
 
 function startGuidedSession() {
+  openedWorkoutKey = selectedWorkoutKey();
   const session = getSession();
   if (!session.finished && !session.startedAt) {
     session.startedAt = new Date().toISOString();
@@ -1242,6 +1243,7 @@ case'open-plan':page='plan';render();window.scrollTo(0,0);break;
 case'finish': {
   const session = getSession();
   if (!session.finished && !session.sets.some(sets => sets.some(set => set.done))) break;
+  openedWorkoutKey = selectedWorkoutKey();
   delete session.rest;
   if (!session.finished) {
     session.finished = true;
