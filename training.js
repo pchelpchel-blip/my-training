@@ -89,16 +89,14 @@ function moveWorkout(from, dayIndex, to) {
   }
   const logs = { ...state.logs };
   for (const short of [false, true]) {
-    const sourceKey = sessionKey(from, dayIndex, short);
-    const originalKey = sessionKey(from, dayIndex, short, '');
-    const targetKey = sessionKey(to, dayIndex, short);
-    const original = logs[originalKey];
-    if (logs[sourceKey]?.finished || original?.finished) return 'Це тренування вже завершено.';
-    const targetOriginal = logs[sessionKey(to, dayIndex, short, '')];
-    if (logs[targetKey] || (targetOriginal && to !== originalDate)) {
+    const sourceKey = scheduledWorkoutKey(from, dayIndex, short);
+    const session = logs[sourceKey];
+    if (session?.finished) return 'Це тренування вже завершено.';
+    const revision = session && !session.schedule ? PREVIOUS_REVISIONS[dayIndex] : DAILY_REVISION;
+    const targetKey = sessionKey(to, dayIndex, short, revision);
+    if (logs[targetKey] || logs[scheduledWorkoutKey(to, dayIndex, short)]) {
       return 'На цю дату вже є запис цієї програми. Вибери іншу дату.';
     }
-    const session = logs[sourceKey] ?? (original ? createSession(from, dayIndex, short) : null);
     if (session) logs[targetKey] = { ...session, date: to };
     delete logs[sourceKey];
   }
@@ -114,6 +112,7 @@ function moveWorkout(from, dayIndex, to) {
 }
 
 function trainingAdvice(session, index) {
+  if (workoutTemplate(session).light) return null;
   const exercise = sessionExercises(session)[index];
   const [name, , , minimum, maximum, , equipment] = exercise;
   const sets = session.sets[index];

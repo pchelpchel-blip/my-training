@@ -145,6 +145,8 @@ nav small { display: block; margin-top: 4px; font-size: 11px; color: inherit; }
 .plan-date .field { min-width: 150px; }
 .plan-templates { margin-bottom: 12px; }
 .plan-templates > span { font-size: 13px; }
+.travel-template { margin-bottom: 12px; }
+.travel-template[aria-pressed=true] { color: var(--mint); border-color: var(--mint); }
 
 .is-guided main {
   padding-top: calc(8px + env(safe-area-inset-top));
@@ -282,6 +284,7 @@ details[open] > summary::after { transform: rotate(45deg); }
 .exercise:first-of-type { border: 0; }
 .exercise h3 { margin: 0 0 7px; }
 .setrow { display: grid; grid-template-columns: 14px minmax(0, 1fr) minmax(0, 1fr) 40px; gap: 6px; align-items: center; margin: 9px 0; }
+.setrow.floor-set { grid-template-columns: 14px minmax(0, 1fr) 40px; }
 .setrow input { width: 100%; }
 .setrow input[type=checkbox] { width: 34px; height: 34px; }
 .suggestion { background: var(--highlight); color: var(--mint); border-radius: 10px; padding: 9px; font-size: 13px; margin: 10px 0; line-height: 1.5; }
